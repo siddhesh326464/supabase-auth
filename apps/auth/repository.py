@@ -3,14 +3,10 @@ from apps.auth.models import Profile
 from apps.auth.schema import UserRegister, UserForgotPassword, ChangePasswordSchema
 from utils.config import settings
 from fastapi import APIRouter, Depends, HTTPException, status
-from supabase import create_client, Client
+from supabase import create_client, AsyncClient
 from sqlalchemy import select
 
-supabase: Client = create_client(settings.SUPABASE_URL, settings.SUPABASE_SECRET_KEY)
-
-
-
-async def create_user_profile(user_schema: UserRegister, db: AsyncSession):
+async def create_user_profile(user_schema: UserRegister, db: AsyncSession, supabase: AsyncClient):
     email = user_schema.email.strip()
     first_name = user_schema.first_name.strip()
     last_name = user_schema.last_name.strip()
@@ -27,7 +23,7 @@ async def create_user_profile(user_schema: UserRegister, db: AsyncSession):
 
     try:
         try:
-            auth_response = supabase.auth.sign_up({
+            auth_response = await supabase.auth.sign_up({
                 "email": email,
                 "password": user_schema.password
             })
@@ -72,9 +68,9 @@ async def create_user_profile(user_schema: UserRegister, db: AsyncSession):
         )
 
 
-async def login_user(user_schema: UserRegister):
+async def login_user(user_schema: UserRegister, supabase: AsyncClient):
     try:
-        auth_response = supabase.auth.sign_in_with_password({
+        auth_response = await supabase.auth.sign_in_with_password({
             "email": user_schema.email.strip(),
             "password": user_schema.password.strip()
         })
@@ -106,9 +102,9 @@ async def login_user(user_schema: UserRegister):
         )
 
 
-async def get_google_login_url():
+async def get_google_login_url(supabase: AsyncClient):
     try:
-        res = supabase.auth.sign_in_with_oauth({
+        res = await supabase.auth.sign_in_with_oauth({
             "provider": "google",
             "options": {
                 "redirect_to": settings.CALLBACK_URL,
@@ -125,9 +121,9 @@ async def get_google_login_url():
         )
 
 
-async def handle_google_callback(code: str, db: AsyncSession):
+async def handle_google_callback(code: str, db: AsyncSession, supabase: AsyncClient):
     try:
-        res = supabase.auth.exchange_code_for_session({"auth_code": code})
+        res = await supabase.auth.exchange_code_for_session({"auth_code": code})
         session = res.session
         user = res.user
 
@@ -171,7 +167,7 @@ async def handle_google_callback(code: str, db: AsyncSession):
         )
 
 
-async def forgot_password(user_schema: UserForgotPassword, db: AsyncSession):
+async def forgot_password(user_schema: UserForgotPassword, db: AsyncSession, supabase: AsyncClient):
     email = user_schema.email.strip()
     
     query = await db.execute(select(Profile).where(Profile.email == email))
@@ -184,7 +180,7 @@ async def forgot_password(user_schema: UserForgotPassword, db: AsyncSession):
         )
 
     try:
-        supabase.auth.reset_password_email(email, options={
+        await supabase.auth.reset_password_email(email, options={
             "redirect_to": f"{settings.RESET_PASSWORD_URL}" 
         })
         
@@ -198,10 +194,10 @@ async def forgot_password(user_schema: UserForgotPassword, db: AsyncSession):
         )
 
 
-async def reset_password(password_data: ChangePasswordSchema, db: AsyncSession):
+async def reset_password(password_data: ChangePasswordSchema, db: AsyncSession, supabase: AsyncClient):
     try:
-        supabase.auth.set_session(password_data.access_token,"")
-        supabase.auth.update_user({"password":password_data.new_password.strip()})
+        await supabase.auth.set_session(password_data.access_token,"")
+        await supabase.auth.update_user({"password":password_data.new_password.strip()})
         return {"message": "Password reset successfully"}
     except Exception as e:
         print(e)
